@@ -33,7 +33,7 @@ CITY.comunas=CITY.comunas||[]; CITY.comunasGeojson=CITY.comunasGeojson||"comunas
 CITY.live=!!CITY.live; CITY.liveBase=CITY.liveBase||""; CITY.voz=CITY.voz||{ejeSing:"eje",ejePlur:"ejes",EjePlur:"Ejes"};
 const _cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 const _liveUrl=n=> (CITY.live&&CITY.liveBase?CITY.liveBase:"data/")+n;
-const J = n => fetch(`data/${n}?v=254`).then(r=>{if(!r.ok)throw 0;return r.json();});
+const J = n => fetch(`data/${n}?v=255`).then(r=>{if(!r.ok)throw 0;return r.json();});
 // reloj en vivo (fecha + hora Chile) en el header — útil para las capturas
 function tickReloj(){
   const el = document.getElementById("hdr-reloj-txt"); if(!el) return;
@@ -108,9 +108,9 @@ function cobDiscrimina(get, minDistintos){
 }
 /* 2026-12-24: el apelotonamiento POR TRAMO de una línea (bunching_arco.json) guardaba sólo la primera pasada de cada bus en el
    día y daba intervalos 2 a 4 veces mayores en la punta tarde. La capa queda oculta en la vista de línea hasta publicar el
-   recálculo (Rodrigo). La vista de ciudad usa otro dato (red_freq) y no cambia. Para reactivarla: true. */
-const BUNCH_TRAMO_OK = false;
-const _bunchOculto = () => !BUNCH_TRAMO_OK && state.linea!=="TODAS";
+   recálculo (Rodrigo). La vista de ciudad usa otro dato (red_freq) y no cambia. El dato recalculado (kpi_linea.py) trae
+   `meta.metodo`: con él la capa vuelve sola; con el antiguo, sigue oculta. */
+const _bunchOculto = () => state.linea!=="TODAS" && !(BUNCHA && BUNCHA.meta && BUNCHA.meta.metodo && BUNCHA.lineas[state.linea]);
 function mapModes(){
   return [
     ...(CITY.live ? [["live","En vivo"]] : []),
@@ -701,7 +701,6 @@ function renderDemanda(){
     kpiCard("Adultos · día laboral", fmt(s.comp.adulto||0), pctL(s.comp.adulto), "🧑","neutral"),
     kpiCard("Estudiantes · día laboral", fmt(s.comp.estudiante||0), pctL(s.comp.estudiante), "🎓","neutral"),
     kpiCard("Adultos mayores · día laboral", fmt(s.comp.mayor||0), pctL(s.comp.mayor), "🧓","neutral"),
-    kpiCard("Gratuidad", (s.grat!=null?Math.round(s.grat*100)+"%":"—"), "viajes liberados"+sc, "🎟️","neutral"),
   ].join("");
   renderDemCurva();
   renderDemCurvaTipo();
@@ -1426,9 +1425,12 @@ function renderLiveExtras(){
     _removeExc();          // comuna = vista ciudad → sin excesos
     return;
   }
-  const pct_tot = TOT_HOG_GLOBAL>0 ? 100*ex.cob_hog/TOT_HOG_GLOBAL : null;
+  // una línea se mide contra los hogares a ≤300 m de SU recorrido, no contra los de toda la ciudad
+  const _hogLin = L && COB && COB.features ? COB.features.reduce((a,f)=>a+((f.properties.cob_lineas||[]).includes(L)?mzHog(f.properties):0),0) : 0;
+  const _totCob = L ? _hogLin : TOT_HOG_GLOBAL;
+  const pct_tot = _totCob>0 ? 100*ex.cob_hog/_totCob : null;
   const c1 = cont.querySelector('.klive[data-k="cob_now"]');
-  const c1HTML = liveBoxCobAhora(ex.cob_hog, TOT_HOG_GLOBAL, pct_tot, ex.n_buses);
+  const c1HTML = liveBoxCobAhora(ex.cob_hog, _totCob, pct_tot, ex.n_buses);
   if(c1) c1.outerHTML = c1HTML; else cont.insertAdjacentHTML("beforeend", c1HTML);
   const c2 = cont.querySelector('.klive[data-k="cob_com"]');
   const c2HTML = liveBoxCobComuna(ex.cob_hog_com);
@@ -1584,20 +1586,20 @@ function renderFreqChart(){
   freqChart.setOption({
     textStyle:{fontFamily:th.font,color:th.tx},
     grid:{left:8,right:12,top:30,bottom:20,containLabel:true},
-    legend:{data:["Exigida (GTFS)","Salida (observada)"],textStyle:{color:th.mut},top:0},
+    legend:{data:["Programada (GTFS)","Salida (observada)"],textStyle:{color:th.mut},top:0},
     tooltip:{trigger:"axis",backgroundColor:th.tip,borderColor:th.tipB,textStyle:{color:th.tx},
       formatter:p=>{const t=p[0].axisValue; let s=`${t}<br>`; p.forEach(x=>{if(x.value!=null)s+=`${x.marker}${x.seriesName}: <b>${Math.round(x.value)}</b><br>`;}); return s;}},
     xAxis:{type:"category",data:x,axisLabel:{color:th.mut,fontSize:9,interval:1},axisLine:{lineStyle:{color:th.axis}}},
     yAxis:{type:"value",name:"despachos/hora",nameTextStyle:{color:th.mut,fontSize:10},axisLabel:{color:th.mut},splitLine:{lineStyle:{color:th.grid}}},
     series:[
-      {name:"Exigida (GTFS)",type:"line",data:exigida,smooth:true,symbol:"none",lineStyle:{width:2.5,color:cssv("--warning"),type:"dashed"},itemStyle:{color:cssv("--warning")}},
+      {name:"Programada (GTFS)",type:"line",data:exigida,smooth:true,symbol:"none",lineStyle:{width:2.5,color:cssv("--warning"),type:"dashed"},itemStyle:{color:cssv("--warning")}},
       {name:"Salida (observada)",type:"line",data:salida,smooth:true,symbol:"none",lineStyle:{width:2,color:cssv("--live")},itemStyle:{color:cssv("--live")},areaStyle:{color:cssv("--live")+"18"}},
     ],
   },true);
   setTimeout(()=>freqChart.resize(),60);
   const dsel = ["L","S","D"].map(d=>`<b data-fd="${d}" style="cursor:pointer;padding:1px 7px;border-radius:5px;${d===dia?"background:var(--live-tint);color:var(--live);font-weight:700":"color:var(--muted)"}">${DL[d]}</b>`).join(" ");
   const sub=$("freq-sub");
-  sub.innerHTML = `${comView?state.comuna+" · ":""}despachos/hora · salida vs exigida &nbsp; ${dsel}`;
+  sub.innerHTML = `${comView?state.comuna+" · ":""}despachos/hora · salida vs programada &nbsp; ${dsel}`;
   sub.querySelectorAll("b[data-fd]").forEach(el=>el.onclick=()=>{ state.freqDia=el.dataset.fd; renderFreqChart(); });
 }
 
@@ -1640,13 +1642,13 @@ function renderLineFreqChart(){
   linFreqChart.setOption({
     textStyle:{fontFamily:th.font,color:th.tx},
     grid:{left:8,right:12,top:30,bottom:20,containLabel:true},
-    legend:{data:["Exigida (GTFS)","Salida en vivo"],textStyle:{color:th.mut},top:0},
+    legend:{data:["Programada (GTFS)","Salida en vivo"],textStyle:{color:th.mut},top:0},
     tooltip:{trigger:"axis",backgroundColor:th.tip,borderColor:th.tipB,textStyle:{color:th.tx},
       formatter:p=>{const t=p[0].axisValue; let s=`${t}<br>`; p.forEach(x=>{if(x.value!=null)s+=`${x.marker}${x.seriesName}: <b>${Math.round(x.value)}</b><br>`;}); return s;}},
     xAxis:{type:"category",data:x,axisLabel:{color:th.mut,fontSize:9,interval:1},axisLine:{lineStyle:{color:th.axis}}},
     yAxis:{type:"value",name:"despachos/hora",nameTextStyle:{color:th.mut,fontSize:10},axisLabel:{color:th.mut},splitLine:{lineStyle:{color:th.grid}}},
     series:[
-      {name:"Exigida (GTFS)",type:"line",data:exig,smooth:true,symbol:"none",lineStyle:{width:2.5,color:cssv("--warning"),type:"dashed"},itemStyle:{color:cssv("--warning")}},
+      {name:"Programada (GTFS)",type:"line",data:exig,smooth:true,symbol:"none",lineStyle:{width:2.5,color:cssv("--warning"),type:"dashed"},itemStyle:{color:cssv("--warning")}},
       {name:"Salida en vivo",type:"line",data:vivo,smooth:true,symbol:"none",lineStyle:{width:2.4,color:cssv("--live")},itemStyle:{color:cssv("--live")},areaStyle:{color:cssv("--live")+"20"}},
     ],
   },true);
@@ -1654,7 +1656,7 @@ function renderLineFreqChart(){
   const cur = (b>=0 && ser[b]!=null) ? ser[b] : 0;
   const sent = (DIA.freq_trm_sent_lin&&DIA.freq_trm_sent_lin[L]) || null;   // freq_trm no emite sentido -> null (sin split, ok)
   const sTxt = sent ? ` · <span style="color:var(--muted)">ida/regreso ${sent["0"]||0}/${sent["1"]||0}</span>` : "";
-  $("lin-freq-sub").innerHTML = `línea ${L} · <b style="color:var(--live)">${Math.round(cur)}</b> buses/h en vivo (últ. 60 min)${sTxt} · vs exigida GTFS` + _sinId;
+  $("lin-freq-sub").innerHTML = `línea ${L} · <b style="color:var(--live)">${Math.round(cur)}</b> buses/h en vivo (últ. 60 min)${sTxt} · vs programada GTFS` + _sinId;
 }
 function renderLineFreqHist(){
   // Panel derecho del tercer panel (vista línea): frecuencia de salida OBSERVADA (promedio histórico)
@@ -1677,24 +1679,36 @@ function renderLineFreqHist(){
   }
   const th=TH(), x=CUMP.horas.map(h=>h+"h");
   const fl=(BASE30[dia]&&BASE30[dia].freq_lin||{})[state.linea];
-  const salida=CUMP.horas.map(h=>{ if(!fl) return null; const a=fl[2*h], b=fl[2*h+1]; return (a==null&&b==null)?null:Math.round(((a||0)+(b||0))*10)/10; });
+  const propia = CUMP.meta && cd.obs && cd.obs[dia] && cd.obs[dia].some(v=>v>0) ? cd.obs[dia] : null;   // mismo archivo y período que lo programado
+  const salida=propia || CUMP.horas.map(h=>{ if(!fl) return null; const a=fl[2*h], b=fl[2*h+1]; return (a==null&&b==null)?null:Math.round(((a||0)+(b||0))*10)/10; });
   const exigida=cd.prog[dia]||[];
   if(!lineFreqHistChart){ el.innerHTML=""; lineFreqHistChart = echarts.init(el); }
   lineFreqHistChart.setOption({
     textStyle:{fontFamily:th.font,color:th.tx},
     grid:{left:8,right:12,top:30,bottom:20,containLabel:true},
-    legend:{data:["Exigida (GTFS)","Salida (observada)"],textStyle:{color:th.mut},top:0},
+    legend:{data:["Programada (GTFS)","Salida (observada)"],textStyle:{color:th.mut},top:0},
     tooltip:{trigger:"axis",backgroundColor:th.tip,borderColor:th.tipB,textStyle:{color:th.tx},
       formatter:p=>{let s=`${p[0].axisValue}<br>`; p.forEach(x=>{if(x.value!=null)s+=`${x.marker}${x.seriesName}: <b>${x.value}</b><br>`;}); return s;}},
     xAxis:{type:"category",data:x,axisLabel:{color:th.mut,fontSize:9,interval:1},axisLine:{lineStyle:{color:th.axis}}},
     yAxis:{type:"value",name:"despachos/hora",nameTextStyle:{color:th.mut,fontSize:10},axisLabel:{color:th.mut},splitLine:{lineStyle:{color:th.grid}}},
     series:[
-      {name:"Exigida (GTFS)",type:"line",data:exigida,smooth:true,symbol:"none",lineStyle:{width:2.5,color:cssv("--warning"),type:"dashed"},itemStyle:{color:cssv("--warning")}},
+      {name:"Programada (GTFS)",type:"line",data:exigida,smooth:true,symbol:"none",lineStyle:{width:2.5,color:cssv("--warning"),type:"dashed"},itemStyle:{color:cssv("--warning")}},
       {name:"Salida (observada)",type:"line",data:salida,smooth:true,symbol:"none",connectNulls:false,lineStyle:{width:2,color:cssv("--live")},itemStyle:{color:cssv("--live")},areaStyle:{color:cssv("--live")+"12"}},
     ],
   },true);
   setTimeout(()=>{ if(lineFreqHistChart) lineFreqHistChart.resize(); },60);
-  if(nn) nn.innerHTML=`Línea ${state.linea} · ${DL[dia]}: <b style="color:#fbbf24">exigida (GTFS)</b> vs <b style="color:var(--live)">salida observada</b> (promedio histórico), en despachos/hora. Donde la observada cae bajo la exigida hay <b>subprestación</b>. Clic en el día para comparar.`;
+  if(nn) nn.innerHTML=`Línea ${state.linea} · ${DL[dia]}: <b style="color:#fbbf24">programada (GTFS)</b> vs <b style="color:var(--live)">salida observada</b> (${CUMP.periodo_obs||"promedio histórico"}), en despachos/hora. Donde la observada cae bajo la programada hay <b>subprestación</b>. Clic en el día para comparar.${notaCump(cd,dia)}`;
+}
+const fechaCL = f => f ? f.split("-").reverse().join("-") : "";
+// Cumplimiento de la línea y lo que hay que saber antes de usarlo: días sin datos y programa que rige desde después de lo observado.
+function notaCump(cd,dia){
+  if(!CUMP.meta) return "";
+  const a=cd.aviso&&cd.aviso[dia], v=CUMP.meta.programa_rige, m=CUMP.meta.meses||[]; let t="";
+  if(a&&a.trazado) t+=`<br><b>Sin medir:</b> el trazado de la línea pasa dos veces por las mismas calles y los viajes no se pueden separar con seguridad.`;
+  else if(a) t+=a.dias?`<br><b>Sin porcentaje de cumplimiento:</b> hay datos de la línea sólo en ${a.dias} de ${a.de} días (del ${fechaCL(a.desde)} al ${fechaCL(a.hasta)}). No se sabe si dejó de operar o de transmitir.`:`<br><b>Sin datos</b> de la línea en los ${a.de} días de este tipo.`;
+  else if(cd.cumpl&&cd.cumpl[dia]!=null) t+=`<br>Se cumple el <b>${fmt1(cd.cumpl[dia])} %</b> de las salidas programadas, hora por hora en el promedio del período.`;
+  if(v&&m.length&&v[0]>m[0]+"-15") t+=`<br>El programa con que se compara rige desde el ${fechaCL(v[0])}, después de iniciado el período observado.`;
+  return t;
 }
 // Bloque 3 (vista línea): frecuencia observada EN VIVO por VARIANTE/recorrido (DIA.freq_trm_serie_var).
 // Cada recorrido de la línea es una serie; permite ver el detalle fino (ej. la 40 = 401 + 40BP + 40GN).
@@ -2285,11 +2299,11 @@ function renderVelCiclo(){
     }},
     legend:{data:["Ida","Regreso"],textStyle:{color:TH().mut,fontSize:11},top:0,right:10},
     grid:{left:40,right:16,top:30,bottom:28},
-    xAxis:{type:"category",data:iKm.length>=rKm.length?iKm:rKm,axisLabel:{formatter:v=>v%5===0||v==0?v+"":"",color:TH().mut,fontSize:10},name:"km del ciclo",nameLocation:"center",nameGap:18,nameTextStyle:{color:TH().mut,fontSize:10}},
+    xAxis:{type:"category",data:iKm.length>=rKm.length?iKm:rKm,axisLabel:{interval:0,formatter:v=>v%5===0||v==0?v+"":"",color:TH().mut,fontSize:10},name:"km del ciclo",nameLocation:"center",nameGap:18,nameTextStyle:{color:TH().mut,fontSize:10}},
     yAxis:{type:"value",name:"km/h",nameTextStyle:{color:TH().mut,fontSize:10},axisLabel:{color:TH().mut,fontSize:10},splitLine:{lineStyle:{color:TH().grid}},min:0},
     series:[
-      {name:"Ida",type:"line",data:iV,symbol:"none",lineStyle:{width:2,color:cssv("--live")},itemStyle:{color:cssv("--live")},connectNulls:true},
-      {name:"Regreso",type:"line",data:rV,symbol:"none",lineStyle:{width:2,color:cssv("--warn")},itemStyle:{color:cssv("--warn")},connectNulls:true},
+      {name:"Ida",type:"line",data:iV,symbol:"none",lineStyle:{width:2,color:cssv("--live")},itemStyle:{color:cssv("--live")},connectNulls:false},
+      {name:"Regreso",type:"line",data:rV,symbol:"none",lineStyle:{width:2,color:cssv("--warn")},itemStyle:{color:cssv("--warn")},connectNulls:false},
     ],
   },true);
   vcChart.off("updateaxispointer"); vcChart.off("globalout");
@@ -2691,8 +2705,8 @@ function drawBunching(){
   if(!coverLayer) return; coverLayer.clearLayers();
   // Per-line arco view
   if(state.linea!=="TODAS" && BUNCHA && BUNCHA.lineas && BUNCHA.lineas[state.linea] && GEOM && GEOM[state.linea]){
-    const lb=state.linea, sen=state.sentido==="amb"?"0":state.sentido;
-    const arcos = (BUNCHA.lineas[lb]||{})[sen]||[];
+    const lb=state.linea, sen=state.sentido==="amb"?"0":state.sentido, dos=state.sentido==="amb"&&BUNCHA.meta;
+    const arcos = dos ? ["0","1"].flatMap(z=>((BUNCHA.lineas[lb]||{})[z]||[]).map(x=>({...x,sen:z}))) : ((BUNCHA.lineas[lb]||{})[sen]||[]).map(x=>({...x,sen}));
     const routes = GEOM[lb]||[];
     const mainR = routes.find(r=>r.s===+sen) || routes[0];
     if(mainR && mainR.p && arcos.length){
@@ -2703,9 +2717,8 @@ function drawBunching(){
       const ptAt = m=>{ for(let i=1;i<dists.length;i++){ if(dists[i]>=m){ const t=(m-dists[i-1])/(dists[i]-dists[i-1]); return [pts[i-1][0]+(pts[i][0]-pts[i-1][0])*t, pts[i-1][1]+(pts[i][1]-pts[i-1][1])*t]; } } return pts[pts.length-1]; };
       arcos.forEach(arc=>{
         const d=arc.per[per]; if(!d||d.cv==null) return;
-        const pA=ptAt(arc.a), pB=ptAt(arc.b);
-        L.polyline([pA,pB],{renderer:coverCanvas,color:cvColor(d.cv),weight:5,opacity:.88,lineCap:"round"})
-          .bindTooltip(`Arco ${arc.a}–${arc.b} m · ${lbl}<br>CV <b>${d.cv.toFixed(2)}</b> · headway ${d.headway} min · ${d.n} obs<br>${d.cv>0.7?"apelotonado":d.cv>0.5?"regularidad media":"regular"}`,{sticky:true}).addTo(coverLayer);
+        L.polyline(arc.p || [ptAt(arc.a),ptAt(arc.b)],{renderer:coverCanvas,color:cvColor(d.cv),weight:5,opacity:.88,lineCap:"round"})
+          .bindTooltip(`${arc.sen==="1"?"Regreso":"Ida"}${arc.v?" · recorrido "+arc.v:""}<br>Km ${(arc.a/1000).toFixed(1).replace(".",",")} a ${(arc.b/1000).toFixed(1).replace(".",",")} · ${lbl}<br>Un bus cada <b>${fmt1(d.headway)} min</b> · CV ${d.cv.toFixed(2).replace(".",",")} · ${NF.format(d.n)} intervalos<br>${d.cv>0.7?"apelotonado":d.cv>0.5?"regularidad media":"regular"}`,{sticky:true}).addTo(coverLayer);
       });
     }
     setCoverLegend("bunch"); return;
@@ -3189,7 +3202,7 @@ function renderLineaKpis(){
     const t=nseTercil(p.nse);
     if(t===0) hbaj+=h; else if(t===1) hmed+=h; else if(t===2) halt+=h;
   });
-  let ext=null, tc=null, flota=null, mainRec=null, hogkm=null;
+  let ext=null, tc=null, flota=null, ciF=null, mainRec=null, hogkm=null;
   if(showCoverLine){
     // recorrido PRINCIPAL = variante más larga. hog/km coherente = hogares de ESA variante ÷ su km
     // (antes se dividía la unión de hogares de TODAS las variantes por el km de UNA -> distorsión).
@@ -3200,9 +3213,8 @@ function renderLineaKpis(){
     hogkm = row ? row.hog_km : null;
     const ci = CICLO && CICLO.lineas && CICLO.lineas[state.linea];
     tc = ci ? ci.tc : null;
-    flota = ci ? ci.flota_total : null;
+    flota = ci ? ci.flota_total : null; ciF = ci || null;
   }
-  const ciclos = (tc && flota && tc>0) ? (960/tc).toFixed(1) : null;
   const pct = n => hog ? Math.round(100*n/hog) : 0;
   const t1 = _nseTerciles ? _nseTerciles[0] : null;
   const t2 = _nseTerciles ? _nseTerciles[1] : null;
@@ -3219,7 +3231,7 @@ function renderLineaKpis(){
     cardNSE("b-med","NSE medio", hmed, `${pct(hmed)}% · entre terciles`),
     cardNSE("b-alto","NSE alto", halt, `${pct(halt)}% · > ${t2?NF.format(t2):"—"} CLP/m²`),
     card("b-eff",`${IC.ruler} ${HOGS()==="hog"?"Hog.":"Hab."} por km`, hogkm!=null?NF.format(hogkm):"—", ext?`recorrido ${mainRec} · ${ext} km · desglose por variante abajo`:(showCoverCom?`${comLines.length} líneas en comuna`:"")),
-    card("b-cic",`${IC.cycle} Ciclos/bus/día`, ciclos??"—", tc?`tiempo de ciclo ${Math.round(tc)} min · ${flota||"—"} buses`:(showCoverCom?"—":"")),
+    card("b-cic",`${IC.cycle} Viajes por bus al día`, ciF&&ciF.viajes_bus!=null?fmt1(ciF.viajes_bus):"—", ciF&&ciF.viajes_bus!=null?`en esta línea, día laboral · hasta ${ciF.simultaneos} buses en ruta a la vez; ${flota} distintos en el día`:(showCoverCom?"—":"sin dato")),
   ].join("");
 }
 /* ---------- Tabla de cobertura por recorrido (vista sistema + cover) ---------- */
@@ -3387,13 +3399,13 @@ function renderRanking(){
   }).join("");
   box.querySelectorAll(".rank-row").forEach(el=>el.onclick=()=>{state.linea=el.dataset.l;render();});
   const el=$("rank-narr");
-  if(el) el.innerHTML = `Líneas ordenadas por <b>${cat.lab.toLowerCase()}</b> (${cat.desc}) en ${state.comuna==="TODAS"?"el sistema":state.comuna}. Excesos y reparto de flota: base granular por bus (metodología <code>vel>80 &amp; vel_ok</code> · Gini de km/bus); «en vía rápida» = parte de los excesos que ocurre en vías con límite señalizado sobre 80 km/h (autopistas), donde esa velocidad puede estar permitida; frecuencia: despachos observados/programados GTFS. Clic en una línea para abrirla.`;
+  if(el) el.innerHTML = `Líneas ordenadas por <b>${cat.lab.toLowerCase()}</b> (${cat.desc}) en ${state.comuna==="TODAS"?"el sistema":state.comuna}. Excesos y reparto de flota: base granular por bus (metodología <code>vel>80 &amp; vel_ok</code> · Gini de km/bus); «en vía rápida» = parte de los excesos que ocurre en vías con límite señalizado sobre 80 km/h (autopistas), donde esa velocidad puede estar permitida; frecuencia: salidas programadas (GTFS) cumplidas hora a hora. Clic en una línea para abrirla.`;
 }
 
 // categorías del ranking de líneas (excesos normalizados · frecuencia · trabajo en equipo)
 const RANK_CATS = [
-  {k:"prud",       ic:"🐢", lab:"Más prudentes",          desc:"menos excesos /100 km",       src:"rank", metric:"exc100", asc:true,  good:true,  fmt:v=>v.toFixed(2), unit:"/100km"},
-  {k:"f1",         ic:"🏎️", lab:"Fórmula 1",              desc:"más excesos /100 km",         src:"rank", metric:"exc100", asc:false, good:false, fmt:v=>v.toFixed(2), unit:"/100km"},
+  {k:"prud",       ic:"🐢", lab:"Más prudentes",          desc:"menos excesos /100 km, sobre 80 km/h en un instante",       src:"rank", metric:"exc100", asc:true,  good:true,  fmt:v=>v.toFixed(2), unit:"/100km"},
+  {k:"f1",         ic:"🏎️", lab:"Fórmula 1",              desc:"más excesos /100 km, sobre 80 km/h en un instante",         src:"rank", metric:"exc100", asc:false, good:false, fmt:v=>v.toFixed(2), unit:"/100km"},
   {k:"freq_best",  ic:"🎯", lab:"Mejor frecuencia",        desc:"cumplen el plan del día",     src:"cump", metric:"cumpl", asc:false, good:true,  fmt:v=>Math.round(v), unit:"%"},
   {k:"freq_worst", ic:"🐌", lab:"Peor frecuencia",         desc:"no cumplen el plan",          src:"cump", metric:"cumpl", asc:true,  good:false, fmt:v=>Math.round(v), unit:"%"},
   {k:"team_best",  ic:"🤝", lab:"Mejor trabajo en equipo", desc:"reparto parejo de la flota",  src:"rank", metric:"gini", asc:true,  good:true,  fmt:v=>Math.round((1-v)*100), unit:"% reparto"},
@@ -3420,7 +3432,7 @@ function renderCump(){
         ${cumpBar(c)}
         <span class="pct" style="color:${cumpCol(c)};min-width:46px">${c==null?"—":c+"%"}</span>
         <span class="hint" style="flex:1;text-align:right">${d.obs_dia[s]} obs / ${d.prog_dia[s]} prog</span></div>`;
-    }).join("") + `<div class="hint" style="margin-top:8px">Despachos/día observados (GPS) vs programados (GTFS). 100% = línea blanca; &lt;80% = incumplimiento de frecuencia.</div>`;
+    }).join("") + `<div class="hint" style="margin-top:8px">Salidas programadas (GTFS) que se cumplieron, hora por hora en el promedio del período: los buses de más en una hora no tapan los que faltan en otra. Por eso el tope es 100 %.${CUMP.periodo_obs?` Período observado: ${CUMP.periodo_obs}.`:""}</div>`;
   } else {
     // en comuna: solo las líneas que operan en ella
     const lineasAmbito = state.comuna==="TODAS" ? null
@@ -3433,7 +3445,7 @@ function renderCump(){
       <span style="flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.emp||""}</span>
       ${cumpBar(r.c)}
       <span class="pct" style="color:${cumpCol(r.c)};min-width:46px">${r.c}%</span></div>`).join("")
-      + `<div class="hint" style="margin-top:8px">Cumplimiento de frecuencia día laborable (despachos observados / programados). Menor = peor. Clic para ver la línea.</div>`;
+      + `<div class="hint" style="margin-top:8px">Salidas programadas que se cumplieron hora a hora, día laboral; los buses de más en una hora no compensan los que faltan en otra. Menor = peor. Clic para ver la línea.</div>`;
     box.querySelectorAll(".cump-row").forEach(el=>el.onclick=()=>{state.linea=el.dataset.l;render();});
   }
   const el=$("cump-narr");
@@ -3582,12 +3594,12 @@ function renderOperacion(){
   const opcard=(l,v,s)=>`<div class="kpi"><div class="lab">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></div>`;
   const bunCol = o.bunching>=12?cssv("--critical"):o.bunching>=7?cssv("--warning"):cssv("--good");
   $("op-stats").innerHTML = [
-    opcard("Tiempo de ciclo", fmt(o.ciclo_med)+" min", "ida + vuelta (aprox)"),
-    opcard("Intervalo (headway)", (o.hw_med??"—")+" min", "entre salidas / recorrido"),
-    opcard("Bunching", `<span style="color:${bunCol}">${o.bunching??"—"}%</span>`, "buses pegados (&lt;0.4× headway)"),
-    opcard("Regularidad", (o.reg??"—"), "índice 0–100 de intervalos"),
+    opcard("Tiempo de ciclo", o.ciclo_med!=null?fmt(o.ciclo_med)+" min":"—", o.ciclo_med!=null?"entre dos salidas del mismo bus, con la espera en cabecera":sinCiclo(state.linea)),
+    opcard("Intervalo (headway)", (o.hw_med??"—")+" min", (((CICLO&&CICLO.lineas)||{})[state.linea]||{}).familias?"entre salidas de un mismo recorrido (la línea tiene varios), por sentido":"entre salidas de la línea, por sentido"),
+    opcard("Bunching", `<span style="color:${bunCol}">${o.bunching??"—"}%</span>`, "salidas a menos de 0,4 del intervalo de su hora"),
+    opcard("Regularidad", (o.reg??"—"), "0 a 100, comparando dentro de la misma hora"),
   ].join("");
-  $("op-foot").innerHTML = `Viaje de extremo a extremo: <b>${fmt(o.tt_med)} min</b>.${q?` Índice de calidad de la línea: <b style="color:${calCol(q.score)}">${q.score}/100</b>.`:""}`;
+  $("op-foot").innerHTML = `${o.tt_med?`Viaje de extremo a extremo: <b>${fmt(o.tt_med)} min</b>.`:""}${q?` Índice de calidad de la línea: <b style="color:${calCol(q.score)}">${q.score}/100</b>.`:""}`;
 }
 
 /* ---------- KPI línea: frecuencia por variante (perfil 5 puntos + tendencia mensual) ---------- */
@@ -3640,10 +3652,13 @@ function drawVarCharts(){
   $("var-foot").innerHTML = `Variante <b>${curVar}</b>${cb&&cb.vel?` · cuello de botella a <b>${cb.vel} km/h</b>`:""}. La frecuencia de pasada cambia a lo largo de la ruta (terminal → centro) y del día — sirve para evaluar consistencia y bunching.`;
 }
 
+// por qué una línea no tiene tiempo de ciclo
+function sinCiclo(l){ const c=((CICLO&&CICLO.lineas)||{})[l]||{}; return c.motivo==="no_alterna" ? "sin dato: ida y regreso no se alternan en el mismo bus" : c.motivo==="trazado" ? "sin dato: el trazado repite sus calles y los viajes no se pueden separar" : c.motivo==="rota" ? "sin dato: los buses rotan entre líneas" : "sin dato"; }
 /* ---------- KPI: índice sintético de calidad por línea ---------- */
 const calCol = s => s>=70?cssv("--good"):s>=50?cssv("--warning"):cssv("--critical");
 function calcCalidad(l){
   const c=(CUMP.lineas||{})[l], o=(OP.lineas||{})[l], tc=(T.cells||{})[`TODAS|${l}`];
+  if(c&&c.aviso&&c.aviso.L) return null;      // días insuficientes: no se califica
   const freq = c&&c.cumpl&&c.cumpl.L!=null ? Math.min(c.cumpl.L,100) : null;
   const reg  = o&&o.reg!=null ? o.reg : null;
   const vel  = tc&&tc.kpi&&tc.kpi.vel!=null ? Math.min(tc.kpi.vel/24*100,100) : null;
@@ -3963,7 +3978,7 @@ function renderEvolucion(){
     J("det_periodo.json").then(d=>{ DETP=d; if(state.mapMode==="det") render(); }).catch(()=>{});
     J("cobertura_lineas.json").then(d=>{ CLINE=d; if(state.mapMode==="cover") render(); }).catch(()=>{});
     J("bunching.json").then(d=>{ BUNCH=d; if(state.mapMode==="bunch") render(); }).catch(()=>{});
-    if(BUNCH_TRAMO_OK) J("bunching_arco.json").then(d=>{ BUNCHA=d; if(state.mapMode==="bunch"&&state.linea!=="TODAS") renderMapa(); }).catch(()=>{});
+    J("bunching_arco.json").then(d=>{ BUNCHA=d; if(state.linea!=="TODAS") render(); }).catch(()=>{});
     J("ciclo.json").then(d=>{ CICLO=d; }).catch(()=>{});
     initCityChrome();
     buildMapModes();
