@@ -33,7 +33,7 @@ CITY.comunas=CITY.comunas||[]; CITY.comunasGeojson=CITY.comunasGeojson||"comunas
 CITY.live=!!CITY.live; CITY.liveBase=CITY.liveBase||""; CITY.voz=CITY.voz||{ejeSing:"eje",ejePlur:"ejes",EjePlur:"Ejes"};
 const _cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 const _liveUrl=n=> (CITY.live&&CITY.liveBase?CITY.liveBase:"data/")+n;
-const J = n => fetch(`data/${n}?v=256`).then(r=>{if(!r.ok)throw 0;return r.json();});
+const J = n => fetch(`data/${n}?v=257`).then(r=>{if(!r.ok)throw 0;return r.json();});
 // reloj en vivo (fecha + hora Chile) en el header — útil para las capturas
 function tickReloj(){
   const el = document.getElementById("hdr-reloj-txt"); if(!el) return;
@@ -258,6 +258,7 @@ const COVER_SUBS = [["est","Estática"],["din","Dinámica"],["od","Oferta/demand
 // Sólo aparece si cobertura.json trae resumen.cob_tp (kpi_cobertura_tren.py); «Estática» queda como bus solo.
 const _hayTren = () => !!(COB && COB.resumen && COB.resumen.cob_tp);
 const coverSubs = () => _hayTren() ? [["tp","Bus + tren"],["est","Estática (bus)"],["din","Dinámica"],["od","Oferta/demanda"]] : COVER_SUBS;   // 'din' reemplaza 'of' (2026-06-28): modelo cápsula 2 min + 300 m, frac=min(1,f/30)
+const _dinFoto = () => !!(COB && COB.resumen && COB.resumen.cob_din && COB.resumen.cob_din.params && COB.resumen.cob_din.params.metodo==="foto_gps");   // medida con la posición de los buses (kpi_cobertura_foto.py)
 let DINL = null;   // cobertura_din_lineas.json — KPIs por línea (cargado en init)
 // _dinValueFor: en vista SISTEMA devuelve P_total de la manzana; en vista LÍNEA el frac_línea uniforme (color uniforme dentro de las manzanas cubiertas)
 function _dinValueFor(p){
@@ -1369,11 +1370,11 @@ function computeLiveExtras(filterL){
   let buses = LIVE.buses.filter(b => b[2]);                         // con línea = en servicio
   if(filterL) buses = buses.filter(b => b[2]===filterL);
   const MX = 111320*Math.cos(CITY.lat0*Math.PI/180), MY = 110540;
-  const covered = new Set();
+  const covered = new Set(), NX = Math.ceil(COB_BUF/(COB_BUCKET*MX));   // 0,003° de longitud son 200 m en Punta Arenas: ahí se miran 2 casillas por lado
   for(const b of buses){
     const la=b[0], lo=b[1];
     const ky=Math.floor(la/COB_BUCKET), kx=Math.floor(lo/COB_BUCKET);
-    for(let dy=-1; dy<=1; dy++) for(let dx=-1; dx<=1; dx++){
+    for(let dy=-1; dy<=1; dy++) for(let dx=-NX; dx<=NX; dx++){
       const arr = MANZ_GRID[`${ky+dy}_${kx+dx}`]; if(!arr) continue;
       for(const m of arr){
         if(covered.has(m.i)) continue;
@@ -1555,9 +1556,11 @@ function renderCobDinLinea(){
   $("cdl-sub").textContent = `línea ${L} · ${periodoLbl(per)} · f=${f==null?"—":f.toFixed(1)} bus/h · headway ${H==null?"—":H.toFixed(1)+" min"}`;
   const narr = $("cdl-narr");
   if(narr){
-    narr.innerHTML = `Modelo <b>cápsula 2 min + 300 m</b>: cada bus cubre su trazado durante ~2 min al pasar. `+
-      `Con <b>${f==null?"—":f.toFixed(1)} bus/h</b> el headway es <b>${H==null?"—":H.toFixed(1)} min</b> → cobertura del <b>${pct==null?"—":pct+"%"}</b> del tiempo en ${periodoLbl(per)}. `+
-      `Los ${HOGL()} cubiertos dinámicamente son los <b>estáticos × frac</b>. `+
+    narr.innerHTML = (_dinFoto()
+      ? `Medido con el GPS: cada 5 minutos se traza un <b>círculo de 300 m</b> alrededor de cada bus de la línea. En ${periodoLbl(per)}, los ${HOGL()} a 300 m de su recorrido tienen un bus de la línea cerca el <b>${pct==null?"—":pct+"%"}</b> del tiempo. `
+      : `Modelo <b>cápsula 2 min + 300 m</b>: cada bus cubre su trazado durante ~2 min al pasar. `+
+      `Con <b>${f==null?"—":f.toFixed(1)} bus/h</b> el headway es <b>${H==null?"—":H.toFixed(1)} min</b> → cobertura del <b>${pct==null?"—":pct+"%"}</b> del tiempo en ${periodoLbl(per)}. `)+
+      (_dinFoto() ? `Los ${HOGL()} cubiertos son el promedio de esos instantes. ` : `Los ${HOGL()} cubiertos dinámicamente son los <b>estáticos × frac</b>. `)+
       (_nseOk
         ? `Los KPIs por NSE muestran cómo se distribuyen entre terciles (bajo &lt; ${NF.format(DINL.nse_terciles?.lo_lt||0)} / medio &lt; ${NF.format(DINL.nse_terciles?.md_lt||0)} / alto ≥ ${NF.format(DINL.nse_terciles?.md_lt||0)} CLP/m²).`
         : `El desglose por NSE requiere el avalúo del catastro SII, que esta ciudad no tiene cargado: queda <b>sin dato</b>.`);
@@ -2812,7 +2815,7 @@ function drawCoverage(mode){
                    `cobertura: <b>${fL==null?"—":(fL*100).toFixed(0)+"%"} del tiempo</b>`;
           }
           return `${_mzh} · ${nL} línea${nL===1?"":"s"} · ${periodoLbl(per)}<br>`+
-                 `cobertura dinámica: <b>${v==null?"—":(v*100).toFixed(0)+"% del tiempo</b> (P_total)"}`;
+                 `cobertura dinámica: <b>${v==null?"—":(v*100).toFixed(0)+"% del tiempo</b>"}`;
         })()
       : (mode==="cover" && state.coverSub==="od")
       ? (()=>{ const r=p.cob_od?p.cob_od[per]:null; const pct=r==null?null:Math.round(100*r/odMax()); return `${_mzh} · ${periodoLbl(per)}<br>cobertura oferta/demanda: <b>${pct==null?"sin servicio":pct+"%"}</b> del nivel mejor cubierto`; })()
@@ -2903,7 +2906,7 @@ function setCoverLegend(mode){
   const RYG = `<span class="grad" style="background:linear-gradient(90deg,hsl(120,72%,50%),hsl(60,72%,50%),hsl(0,72%,50%))"></span>`;
   const GYR = `<span class="grad" style="background:linear-gradient(90deg,hsl(0,70%,50%),hsl(60,70%,50%),hsl(120,70%,50%))"></span>`;
   const NEU = `<span class="grad" style="background:#64748b;opacity:.5"></span>`;
-  const txt = (mode==="cover" && state.coverSub==="din") ? [`Cobertura dinámica · ${periodoLbl(state.periodo)}`,GYR,`<span class='lbls'><i>0%</i><i>50%</i><i>100%</i></span><span class='par'>% del tiempo cubierto por algún bus (modelo cápsula 2 min + 300 m) · cambia con el período</span>`]
+  const txt = (mode==="cover" && state.coverSub==="din") ? [`Cobertura dinámica · ${periodoLbl(state.periodo)}`,GYR,`<span class='lbls'><i>0%</i><i>50%</i><i>100%</i></span><span class='par'>% del tiempo cubierto por algún bus (${_dinFoto()?"círculo de 300 m, medido con GPS":"modelo cápsula 2 min + 300 m"}) · cambia con el período</span>`]
     : (mode==="cover" && state.coverSub==="od") ? [`Cobertura oferta/demanda · ${periodoLbl(state.periodo)}`,GYR,`<span class='lbls'><i>0%</i><i>50%</i><i>100%</i></span><span class='par'>capacidad ÷ viajes generados · 100% = zona residencial mejor cubierta (las mejor conectadas), no el centro · reparto por demanda</span>`]
     : (mode==="cover" && state.linea!=="TODAS") ? [`NSE ${HOGL()} cubiertos · Línea ${state.linea}`,`<span class="grad" style="background:linear-gradient(90deg,#fb923c 33%,#94a3b8 33% 66%,#2dd4bf 66%)"></span>`,"<span class='lbls'><i>bajo</i><i>medio</i><i>alto</i></span><span class='par'>${nseFuenteLbl()} — solo manzanas cubiertas a ≤300 m</span>"]
     : (mode==="cover" && state.coverSub==="tp") ? ["Cobertura bus + tren",GYR,"<span class='lbls'><i>0%</i><i>50%</i><i>100%</i></span><span class='par'>% de la manzana a ≤300 m de un recorrido de bus o ≤800 m de una estación de tren · ● estación</span>"]
@@ -3036,7 +3039,7 @@ function renderMapa(){
       // = Σn). El rótulo se resuelve con cobUnit(), y si el % no viene se degrada a "—".
       const _ce = cobEstPct();
       const coverBadge = state.coverSub==="din"
-          ? `${dinp&&dinp.pct_hog_ge_umbral!=null?dinp.pct_hog_ge_umbral:"—"}% de los ${HOGL()} con cobertura dinámica ≥50% del tiempo en ${periodoLbl(state.periodo)} · media P_total ${dinp&&dinp.media_p_total!=null?(dinp.media_p_total*100).toFixed(1)+"%":"—"}`
+          ? `${dinp&&dinp.pct_hog_ge_umbral!=null?dinp.pct_hog_ge_umbral:"—"}% de los ${HOGL()} con cobertura dinámica ≥50% del tiempo en ${periodoLbl(state.periodo)} · en promedio, ${dinp&&dinp.media_p_total!=null?(dinp.media_p_total*100).toFixed(1)+"%":"—"}`
           : state.coverSub==="od"
           ? `oferta/demanda en ${periodoLbl(state.periodo)} · 100% = zona residencial mejor cubierta (no el centro atractor) · rojo = déficit relativo`
           : state.coverSub==="tp"
@@ -3308,7 +3311,8 @@ function renderNarrative(){
   let txt="";
   if(M==="cover" && state.coverSub==="din"){
     const v=scopeWavg(p=>p.cob_din&&p.cob_din[per]);
-    txt=`<b>Cobertura dinámica</b>: ¿qué tan seguido pasa un bus cerca de mí? Modelo: cada bus cubre una <b>cápsula de 2 min + 300 m</b> al pasar por su trazado, así que <code>frac = min(1, f/30)</code> donde <code>f</code> es la frecuencia observada en bus/h. Por manzana combina todas las líneas que la cubren (P_total = 1 − Π(1−frac_i)). En <b>${periodoLbl(per)}</b>: verde = el bus pasa casi continuamente; rojo = pasa raramente. ${v!=null?`Media en ${amb}: <b>${(v*100).toFixed(0)}%</b> del tiempo. `:""}Compara <b>Punta AM con Noche</b>: aunque el trazado exista, de noche la frecuencia cae y la cobertura efectiva se desploma.`;
+    txt=_dinFoto() ? `<b>Cobertura dinámica</b>: ¿qué parte del tiempo hay un bus en servicio cerca de mí? Cada 5 minutos se ubica cada bus con su GPS, se traza un <b>círculo de 300 m</b> a su alrededor y se marca la manzana que queda dentro. El porcentaje es la parte de esos instantes en que la manzana tuvo al menos un bus (${(R=>R.dias?R.dias.length+" días laborales, "+(R.periodo||""):"")(COB.resumen.cob_din.params)}). Es la misma medida de «Cobertura ahora». En <b>${periodoLbl(per)}</b>: verde = casi siempre hay un bus cerca; rojo = rara vez. ${v!=null?`Media en ${amb}: <b>${(v*100).toFixed(0)}%</b> del tiempo. `:""}Compara <b>Punta AM con Noche</b>.`
+      : `<b>Cobertura dinámica</b>: ¿qué tan seguido pasa un bus cerca de mí? Modelo: cada bus cubre una <b>cápsula de 2 min + 300 m</b> al pasar por su trazado, así que <code>frac = min(1, f/30)</code> donde <code>f</code> es la frecuencia observada en bus/h. Por manzana combina todas las líneas que la cubren (P_total = 1 − Π(1−frac_i)). En <b>${periodoLbl(per)}</b>: verde = el bus pasa casi continuamente; rojo = pasa raramente. ${v!=null?`Media en ${amb}: <b>${(v*100).toFixed(0)}%</b> del tiempo. `:""}Compara <b>Punta AM con Noche</b>: aunque el trazado exista, de noche la frecuencia cae y la cobertura efectiva se desploma.`;
   } else if(M==="cover" && state.coverSub==="od"){
     txt=`<b>Cobertura oferta/demanda</b>: contrasta la <b>capacidad ofrecida</b> con la <b>demanda de viajes-TP</b> que genera cada manzana (${HOGL()} × tasa de generación EOD por hora). Para no doble-contar la capacidad compartida del corredor, se <b>reparte por demanda</b>. Se muestra <b>relativo a una zona residencial bien cubierta</b> (las zonas mejor conectadas = 100%), <b>no</b> al centro de la ciudad — que por ser atractor concentra todas las líneas y distorsionaría la comparación de generación. En <b>${periodoLbl(per)}</b>: verde = bien servida frente a su demanda; rojo = oferta corta. Cruza con la Noche para ver dónde la demanda persiste pero la oferta cae.`;
   } else if(M==="cover" && state.coverSub==="tp"){
