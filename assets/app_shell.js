@@ -33,7 +33,7 @@ CITY.comunas=CITY.comunas||[]; CITY.comunasGeojson=CITY.comunasGeojson||"comunas
 CITY.live=!!CITY.live; CITY.liveBase=CITY.liveBase||""; CITY.voz=CITY.voz||{ejeSing:"eje",ejePlur:"ejes",EjePlur:"Ejes"};
 const _cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 const _liveUrl=n=> (CITY.live&&CITY.liveBase?CITY.liveBase:"data/")+n;
-const J = n => fetch(`data/${n}?v=257`).then(r=>{if(!r.ok)throw 0;return r.json();});
+const J = n => fetch(`data/${n}?v=258`).then(r=>{if(!r.ok)throw 0;return r.json();});
 // reloj en vivo (fecha + hora Chile) en el header — útil para las capturas
 function tickReloj(){
   const el = document.getElementById("hdr-reloj-txt"); if(!el) return;
@@ -2570,6 +2570,7 @@ function nseUnidad(){
   try{ return (COB && COB.resumen && COB.resumen.nse_unidad) || "clp_m2"; }catch(e){ return "clp_m2"; }
 }
 const nseEsScore = () => nseUnidad() === "score_0_100";
+const nseValido = v => v!=null && isFinite(v) && (nseEsScore() ? v>=0 : v>0);   // índice 0-100: el 0 es un puntaje (el más bajo), no «sin dato»
 const nseUnidadLbl = () => nseEsScore() ? "índice 0-100" : "avalúo CLP/m²";
 const nseValorLbl = v => nseEsScore()
   ? `índice <b>${NF.format(Math.round(v*10)/10)}</b>/100`
@@ -2820,7 +2821,7 @@ function drawCoverage(mode){
       : (mode==="cover" && state.coverSub==="od")
       ? (()=>{ const r=p.cob_od?p.cob_od[per]:null; const pct=r==null?null:Math.round(100*r/odMax()); return `${_mzh} · ${periodoLbl(per)}<br>cobertura oferta/demanda: <b>${pct==null?"sin servicio":pct+"%"}</b> del nivel mejor cubierto`; })()
       : (mode==="cover" && lineMode)
-      ? `${_mzh} · línea ${state.linea}<br>NSE: <b>${nseLabel(nseTercil(p.nse))}</b>${p.nse?` · ${nseValorLbl(p.nse)}`:""}`
+      ? `${_mzh} · línea ${state.linea}<br>NSE: <b>${nseLabel(nseTercil(p.nse))}</b>${nseValido(p.nse)?` · ${nseValorLbl(p.nse)}`:""}`
       : (mode==="cover")
       ? (state.coverSub==="tp"
         ? `${_mzh} · acceso ${p.acc} min<br>bus + tren: <b>${p.cob_tp??"—"}%</b> de la manzana cubierta<br>bus a ≤300 m: ${p.cob_est??"—"}% · tren a ≤800 m: ${p.cob_tren??"—"}%${p.est_tren?`<br>estación más cercana: ${p.est_tren} a ${(p.d_tren/1000).toFixed(1).replace(".",",")} km`:""}`
@@ -3076,9 +3077,9 @@ function scopeWavg(getter){            // promedio ponderado por POBLACIÓN (p.n
 }
 /* ---------- NSE terciles (clasificar avalúo continuo en bajo/medio/alto) ---------- */
 function nseTercil(v){
-  if(v==null||v<=0) return -1;
+  if(!nseValido(v)) return -1;
   if(!_nseTerciles&&COB&&COB.features){
-    const vs=COB.features.map(f=>f.properties.nse).filter(x=>x!=null&&x>0).sort((a,b)=>a-b);
+    const vs=COB.features.map(f=>f.properties.nse).filter(nseValido).sort((a,b)=>a-b);
     if(vs.length>10){ _nseTerciles=[vs[Math.floor(vs.length*.333)], vs[Math.floor(vs.length*.667)]]; }
     else _nseTerciles=[50000,70000];
   }
@@ -3555,7 +3556,7 @@ function renderNseGap(){
   if(state.linea!=="TODAS" || state.vista!=="normal" || !COB){ card.style.display="none"; return; }
   // quintiles de NSE ponderados por POBLACIÓN (p.n) (filtrando a la comuna si hay una elegida)
   const cells = COB.features.filter(f=>inComuna(f.properties.cy, f.properties.cx))
-    .map(f=>f.properties).filter(p=>p.nse>0 && p.n>0).sort((a,b)=>a.nse-b.nse);
+    .map(f=>f.properties).filter(p=>nseValido(p.nse) && p.n>0).sort((a,b)=>a.nse-b.nse);
   if(cells.length<25){ card.style.display="none"; return; }   // muy pocas celdas para quintiles
   card.style.display="";
   const totN = cells.reduce((s,c)=>s+c.n,0);
